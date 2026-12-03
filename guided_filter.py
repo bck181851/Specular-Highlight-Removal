@@ -30,23 +30,30 @@ def guided_filter(guidance, image, r = 4, epsilon = 1e-4):
 
 get_sigma_max = lambda image : np.max(image, axis = 2) / (1e-8 + np.sum(image, axis = 2))
 
-file_name = sys.argv[1]
-image = cv2.imread(file_name).astype(np.float32)
+def remove_specularity(image):
+    I_msf = dark_channel.I_msf(image)
+    sigma_max = get_sigma_max(image)
+    lambda_max = get_sigma_max(I_msf)
 
-I_msf = dark_channel.I_msf(file_name)
+    filtered_sigma = guided_filter(lambda_max, sigma_max)
+    Lambda_max = np.maximum(sigma_max, filtered_sigma)
+    numerator = np.max(image, axis=2) - Lambda_max * np.sum(image, axis=2)
+    denumerator = 1 - 3 * Lambda_max
 
-sigma_max = get_sigma_max(image)
-lambda_max = get_sigma_max(I_msf)
+    I_s = np.divide(
+        numerator, denumerator,
+        out=np.zeros_like(numerator),
+        where=np.abs(denumerator) > 1e-6
+    )
 
-filtered_sigma = guided_filter(lambda_max, sigma_max)
+    I_s = np.clip(I_s, 0, np.min(image, axis=2))
+    I_d = image - I_s[:, :, None]
+    
+    return I_d
 
-Lambda_max = np.maximum(sigma_max, filtered_sigma)
-numerator = np.max(image, axis = 2) - Lambda_max * np.sum(image, axis = 2)
-denumerator = 1 - 3 * Lambda_max 
 
-I_s = np.divide(numerator, denumerator, out = np.zeros_like(numerator), where=np.abs(denumerator) > 1e-6)
-
-I_s = np.clip(I_s, 0, np.min(image, axis = 2), dtype = np.float32)
-I_d = image - I_s[:,:,None]
-
-cv2.imwrite(f"results/guided_filter_{os.path.basename(file_name)}", I_d.astype(np.uint8))
+if __name__ == "__main__":
+    file_name = sys.argv[1]
+    image = cv2.imread(file_name).astype(np.float32) / 255.0
+    I_d = remove_specularity(image)
+    cv2.imwrite(f"results/guided_filter_{os.path.basename(file_name)}", (I_d * 255).astype(np.uint8))
